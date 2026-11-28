@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  ================================================================
+  MOHD KHAJA · SPACE PORTFOLIO          one file, no libraries
+  ================================================================
+  HOW THIS FILE IS ORGANISED (search for the code, e.g. "J5")
+
+  CSS  (the look)                     inside <style>
+    C1  Base: colours, fonts, page reset
+    C2  HUD: top bar, bottom bar, buttons, corner brackets
+    C3  Mission map (dots on the right edge)
+    C4  Info card (the panel beside each planet)
+    C5  Intro screen (avatar, big name, launch button)
+    C6  Sound controls (speaker + YouTube-style volume slider)
+    C7  Avatar (floating 3D photo)
+    C8  UFO cursor + click ripple + tilt
+    C9  Text version (plain page for recruiters / Google)
+    C10 Phone layout
+
+  HTML (the content)                  inside <body>
+    H1  Space canvas (everything in space is drawn here by JS)
+    H2  UFO cursor drawing (SVG)
+    H3  HUD (name/home, sound, buttons, year, speed)
+    H4  Mission map + info card (filled in by JS)
+    H5  Intro screen
+    H6  YOUR CONTENT: every job, project, skill and contact.
+        Edit text here. Each <section class="stage"> = one stop.
+        data-kind  = planet | station | nebula | beacon
+        data-c     = two colours, data-r = size, data-ring / data-moons
+
+  JAVASCRIPT (the engine)             inside <script>
+    J1  Setup + reading your stops from H6
+    J2  Mission map buttons
+    J3  Stars + space dust (data)
+    J4  Camera + 3D projection (the "fake 3D" maths)
+    J5  Drawing: stars, dust, planets, stations, nebula, beacon, labels
+    J6  Info card
+    J7  Sound engine (background, whoosh, typing, chime, volume)
+    J8  UFO cursor + page leaning toward it + vibration
+    J9  Main loop (runs 60 times a second)
+    J10 Controls: launch, scroll, swipe, keys, text version
+    J11 Intro: avatar tilt + typing line
+    J12 Home button (click the name)
+  ================================================================
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mohd Khaja · Senior Full-Stack Engineer</title>
+<meta name="description" content="Mohd Khaja, senior full-stack engineer in Hyderabad. 12 years building React, Angular, Next.js and Node.js platforms for Charter (Spectrum), The Home Depot and Generali.">
+<meta property="og:title" content="Mohd Khaja · Senior Full-Stack Engineer">
+<meta property="og:description" content="Fly through 12 years of building web platforms for Spectrum, The Home Depot and Generali.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#04050d">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='18' fill='%235ef2ff'/%3E%3Cellipse cx='32' cy='32' rx='30' ry='8' fill='none' stroke='%23ff4fd8' stroke-width='4' transform='rotate(-20 32 32)'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: a mission log. Confident, quiet, a little playful.
+IDEA: a flight console. You pilot a ship through the systems of a career.
+PICTURE: the canvas itself. Every job is a planet, every product a space station.
+COLOUR and TYPE: deep space #04050d, signal cyan, magenta and amber. Chakra Petch for the console, Inter for reading.
+LAYOUT: full-bleed canvas, a HUD frame, one card docked beside the current planet, a mission map on the right edge.
+*/
+/* ============================================================
+   C1 · BASE
+   Colour palette (change --cy, --mg, --am to re-theme), fonts, page reset
+   ============================================================ */
+:root{--bg:#04050d;--ink:#e9f1ff;--dim:#8fa0c2;--cy:#5ef2ff;--mg:#ff4fd8;--am:#ffc85e;--panel:rgba(10,14,32,.72);--line:rgba(120,170,255,.22)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow:hidden}
+body.text-mode{overflow:auto}
+a{color:var(--cy)}
+canvas#space{position:fixed;inset:0;width:100%;height:100%;display:block}
+/* ============================================================
+   C2 · HUD
+   Top bar, bottom bar (year / speed / progress), buttons, corner brackets
+   ============================================================ */
+.hud{position:fixed;font-family:"Chakra Petch",monospace;letter-spacing:.04em;pointer-events:none;z-index:5}
+.hud-top{z-index:9;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:max(14px,env(safe-area-inset-top)) 22px 0;font-size:13px;color:var(--dim)}
+.hud-top b{color:var(--ink);font-weight:600}
+.hud-top .r{display:flex;gap:10px;pointer-events:auto}
+.btn{font:600 13px "Chakra Petch",monospace;letter-spacing:.05em;color:var(--ink);background:rgba(94,242,255,.08);border:1px solid rgba(94,242,255,.45);padding:9px 14px;border-radius:4px;cursor:pointer;text-decoration:none;min-height:40px;display:inline-flex;align-items:center;gap:8px}
+.btn:hover,.btn:focus-visible{background:rgba(94,242,255,.2);outline:none;box-shadow:0 0 18px rgba(94,242,255,.35)}
+.btn.hot{background:var(--cy);color:#04050d;border-color:var(--cy)}
+.hud-bottom{bottom:0;left:0;right:0;padding:0 22px max(16px,env(safe-area-inset-bottom))}
+.track{position:relative;height:2px;background:var(--line);margin-top:8px}
+.track i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,var(--mg),var(--cy));box-shadow:0 0 12px var(--cy)}
+.readout{display:flex;justify-content:space-between;font-size:12px;color:var(--dim)}
+.readout b{color:var(--cy);font-weight:600}
+.corner{position:fixed;width:18px;height:18px;border:1px solid rgba(94,242,255,.5);z-index:4;pointer-events:none}
+.c1{top:10px;left:10px;border-right:0;border-bottom:0}.c2{top:10px;right:10px;border-left:0;border-bottom:0}
+.c3{bottom:10px;left:10px;border-right:0;border-top:0}.c4{bottom:10px;right:10px;border-left:0;border-top:0}
+
+/* ============================================================
+   C3 · MISSION MAP
+   The dots on the right edge; labels show on hover and for the current stop
+   ============================================================ */
+#map{position:fixed;right:22px;top:50%;transform:translateY(-50%);z-index:6;display:flex;flex-direction:column;gap:8px;list-style:none;margin:0;padding:0}
+#map button{position:relative;display:flex;align-items:center;justify-content:flex-end;gap:10px;background:none;border:0;color:var(--dim);font:600 14px "Chakra Petch",monospace;letter-spacing:.05em;cursor:pointer;padding:3px 0;min-height:26px}
+#map button span{position:absolute;right:24px;opacity:0;transform:translateX(6px);transition:.2s;white-space:nowrap}
+#map button:hover span,#map button:focus-visible span,#map button.on span{opacity:1;transform:none}
+#map button i{width:11px;height:11px;border:1px solid var(--dim);border-radius:50%;transition:.2s;flex:none}
+#map button.on i{background:var(--cy);border-color:var(--cy);box-shadow:0 0 10px var(--cy);transform:scale(1.3)}
+#map button.on{color:var(--ink)}
+#map button:focus-visible{outline:1px dashed var(--cy)}
+
+/* ============================================================
+   C4 · INFO CARD
+   The glass panel next to each planet. JS copies the text in from section H6
+   ============================================================ */
+#card{position:fixed;z-index:6;top:50%;left:clamp(16px,5vw,80px);width:min(440px,42vw);transform:translateY(-50%);background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:6px;padding:22px 24px;opacity:0;transition:opacity .35s, transform .35s;pointer-events:none}
+#card.show{opacity:1;pointer-events:auto}
+#card.right{left:auto;right:clamp(150px,13vw,200px)}
+#card::before{content:"";position:absolute;left:-1px;top:18px;width:3px;height:42px;background:var(--accent,var(--cy));box-shadow:0 0 14px var(--accent,var(--cy))}
+#card .tag{font:600 12px "Chakra Petch",monospace;letter-spacing:.1em;color:var(--accent,var(--cy));text-transform:uppercase}
+#card h2{font:700 clamp(24px,2.6vw,32px)/1.1 "Chakra Petch",sans-serif;margin:6px 0 4px;letter-spacing:.01em;text-wrap:balance}
+#card .meta{color:var(--dim);font-size:14px;margin-bottom:12px}
+#card ul{margin:0 0 14px;padding-left:18px}
+#card li{margin:4px 0;font-size:15px}
+#card p{margin:0 0 12px;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips b{font:500 12px "Chakra Petch",monospace;letter-spacing:.03em;border:1px solid var(--line);color:#c9d8f5;padding:3px 8px;border-radius:3px}
+.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.big{font:700 clamp(18px,2vw,22px) "Chakra Petch",monospace;color:var(--am)}
+
+/* ============================================================
+   C5 · INTRO SCREEN
+   Big name, typing line, launch button
+   ============================================================ */
+#intro{position:fixed;inset:0;z-index:8;display:grid;place-items:center;text-align:center;padding:24px;transition:opacity .8s, transform .8s}
+#intro.gone{opacity:0;transform:scale(1.15);pointer-events:none}
+#intro .k{font:600 13px "Chakra Petch",monospace;letter-spacing:.3em;color:var(--cy);text-transform:uppercase}
+#intro h1{font:700 clamp(44px,9vw,112px)/.95 "Chakra Petch",sans-serif;margin:14px 0 10px;letter-spacing:.01em;text-shadow:0 0 40px rgba(94,242,255,.35)}
+#intro h1 span{display:block;background:linear-gradient(90deg,var(--cy),var(--mg));-webkit-background-clip:text;background-clip:text;color:transparent}
+#intro p{max-width:560px;margin:0 auto 26px;color:#c4d0ea;font-size:clamp(16px,1.8vw,18px)}
+#intro .typed{font:500 15px "Chakra Petch",monospace;color:var(--am);min-height:24px;margin-bottom:22px}
+#intro .go{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+#intro .hint{margin-top:22px;font:500 12px "Chakra Petch",monospace;letter-spacing:.12em;color:var(--dim)}
+
+/* ============================================================
+   C6 · NAME = HOME BUTTON + SOUND CONTROLS
+   Speaker icon, and a volume slider that only opens on hover (like YouTube)
+   ============================================================ */
+.home{pointer-events:auto;background:none;border:0;padding:6px 0;font:700 13px "Chakra Petch",monospace;letter-spacing:.06em;color:var(--ink);cursor:pointer}
+.home:hover,.home:focus-visible{color:var(--cy);text-shadow:0 0 12px rgba(94,242,255,.6);outline:none}
+.vol{display:flex;align-items:center;gap:0;border-radius:4px;transition:background .2s}
+.vol input{width:0;opacity:0;margin:0;transition:width .25s ease,opacity .2s,margin .25s;accent-color:var(--cy);height:4px;cursor:pointer}
+.vol:hover input,.vol:focus-within input,.vol.show input{width:86px;opacity:1;margin:0 10px 0 8px}
+.vol:hover,.vol:focus-within{background:rgba(94,242,255,.08)}
+.vol input{-webkit-appearance:none;appearance:none;background:linear-gradient(90deg,var(--cy) var(--v,70%),rgba(255,255,255,.25) var(--v,70%));border-radius:2px}
+.vol input::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:#fff;box-shadow:0 0 8px var(--cy)}
+.vol input::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 8px var(--cy)}
+.snd{width:40px;padding:0;justify-content:center}
+.snd svg{width:18px;height:18px}
+.snd .x{display:none}.snd.off .x{display:inline}.snd.off .w{display:none}
+/* ============================================================
+   C7 · AVATAR
+   Your photo floating in 3D: spinning colour ring, dashed orbit, gentle bob
+   ============================================================ */
+.avatar{position:relative;width:clamp(130px,18vw,190px);aspect-ratio:1;margin:0 auto 18px;perspective:600px}
+.avatar .hold{position:absolute;inset:0;border-radius:50%;transform-style:preserve-3d;transition:transform .2s ease-out;animation:float 5s ease-in-out infinite}
+.avatar img{position:absolute;inset:8%;width:84%;height:84%;object-fit:cover;border-radius:50%;box-shadow:0 0 40px rgba(94,242,255,.45),0 18px 40px rgba(0,0,0,.6);transform:translateZ(30px)}
+.avatar .halo{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,var(--cy),var(--mg),var(--am),var(--cy));-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));animation:spin 8s linear infinite}
+.avatar .orbit{position:absolute;inset:-14%;border:1px dashed rgba(94,242,255,.35);border-radius:50%;transform:rotateX(70deg);animation:spin 14s linear infinite reverse}
+@keyframes spin{to{rotate:360deg}}
+@keyframes float{50%{translate:0 -8px}}
+@media (prefers-reduced-motion:reduce){.avatar .hold,.avatar .halo,.avatar .orbit{animation:none}}
+/* ============================================================
+   C8 · UFO CURSOR
+   Replaces the mouse arrow (mouse/trackpad only). Beam shows on hover.
+   Also: click ripple (.zap) and the 3D card tilt that follows the UFO
+   ============================================================ */
+#ufo{position:fixed;left:0;top:0;width:66px;height:66px;margin:-33px 0 0 -33px;z-index:60;pointer-events:none;display:none;will-change:transform}
+@media (pointer:fine){html.ufo-on,html.ufo-on *{cursor:none!important}html.ufo-on #ufo{display:block}}
+#ufo svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 8px rgba(94,242,255,.6))}
+#ufo .beam{opacity:0;transform-origin:50% 40%;transform:scaleY(.3);transition:opacity .2s,transform .25s}
+#ufo.hov .beam{opacity:1;transform:scaleY(1)}
+#ufo.hov svg{filter:drop-shadow(0 0 14px rgba(255,79,216,.8))}
+#ufo .lt{animation:blink 1s steps(2) infinite}
+#ufo .lt:nth-of-type(2){animation-delay:.33s}#ufo .lt:nth-of-type(3){animation-delay:.66s}
+@keyframes blink{50%{opacity:.2}}
+.zap{position:fixed;width:12px;height:12px;margin:-6px 0 0 -6px;border:2px solid var(--cy);border-radius:50%;pointer-events:none;z-index:59;animation:zap .5s ease-out forwards}
+@keyframes zap{to{transform:scale(6);opacity:0}}
+#card{--rx:0deg;--ry:0deg}
+@media (min-width:761px){#card{transform:translateY(-50%) perspective(900px) rotateX(var(--rx)) rotateY(var(--ry))}}
+.corner{transition:translate .3s ease-out}
+/* ============================================================
+   C9 · TEXT VERSION
+   Plain readable page. Also what Google and no-JavaScript visitors see
+   ============================================================ */
+#log{display:none;position:relative;z-index:9;max-width:820px;margin:0 auto;padding:90px 20px 80px}
+body.text-mode #log,body.no-js #log{display:block}
+body.no-js #intro,body.no-js .hud,body.no-js #space,body.text-mode #space,body.text-mode .hud,body.text-mode #map,body.text-mode #card,body.text-mode #intro,body.text-mode .corner{display:none}
+#log .stage{border-left:2px solid var(--line);padding:6px 0 22px 20px;margin:0}
+#log h2{font:700 24px/1.15 "Chakra Petch",sans-serif;margin:4px 0}
+#log .tag{font:600 12px "Chakra Petch",monospace;letter-spacing:.1em;color:var(--cy);text-transform:uppercase}
+#log .meta{color:var(--dim);font-size:14px}
+#log h1{font:700 40px "Chakra Petch",sans-serif;margin:0 0 6px}
+#logbar{position:fixed;top:0;left:0;right:0;z-index:10;display:none;justify-content:space-between;align-items:center;padding:12px 20px;background:rgba(4,5,13,.9);border-bottom:1px solid var(--line);font:600 14px "Chakra Petch",monospace}
+body.text-mode #logbar{display:flex}
+
+/* ============================================================
+   C10 · PHONE LAYOUT
+   Card becomes a bottom sheet, map labels hidden, smaller top bar
+   ============================================================ */
+@media (max-width:760px){
+  #card{top:auto;bottom:calc(58px + env(safe-area-inset-bottom));left:12px;right:12px;width:auto;transform:none;max-height:52vh;overflow:auto;padding:18px}
+  #card.right{left:12px;right:36px}
+  #card{right:36px}
+  #hint{display:none}
+  #map{right:8px}
+  #map button span{display:none}
+  .hud-top{font-size:11px;padding:max(12px,env(safe-area-inset-top)) 14px 0}
+  .hud-top .where{display:none}
+  .home{white-space:nowrap;font-size:12px}
+  .hud-top .btn{padding:6px 9px;font-size:11px;white-space:nowrap}
+  .hud-top .r{gap:6px}
+  .hud-bottom{padding:0 14px max(12px,env(safe-area-inset-bottom))}
+}
+@media (prefers-reduced-motion:reduce){#intro,#card{transition:none}}
+</style>
+</head>
+<body class="no-js">
+<!-- ============ H1 · SPACE CANVAS. All stars, planets and stations are painted here by JavaScript (J5) ============ -->
+<canvas id="space" aria-hidden="true"></canvas>
+<!-- ============ H2 · UFO CURSOR. Drawn with simple SVG shapes: beam, glass dome, saucer, 3 lights ============ -->
+<div id="ufo" aria-hidden="true"><svg viewBox="-30 -30 60 60">
+  <defs>
+    <linearGradient id="ub" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef4ff"/><stop offset=".55" stop-color="#8b97b8"/><stop offset="1" stop-color="#3b4463"/></linearGradient>
+    <radialGradient id="ud" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#ffffff"/><stop offset=".4" stop-color="#5ef2ff" stop-opacity=".9"/><stop offset="1" stop-color="#0e7490" stop-opacity=".7"/></radialGradient>
+    <linearGradient id="ul" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ef2ff" stop-opacity=".75"/><stop offset="1" stop-color="#5ef2ff" stop-opacity="0"/></linearGradient>
+  </defs>
+  <polygon class="beam" points="-6,3 6,3 16,30 -16,30" fill="url(#ul)"/>
+  <ellipse cx="0" cy="-2" rx="9" ry="8" fill="url(#ud)"/>
+  <ellipse cx="0" cy="2" rx="22" ry="6.5" fill="url(#ub)"/>
+  <ellipse cx="0" cy="0.5" rx="22" ry="2.2" fill="#ffffff" opacity=".35"/>
+  <circle class="lt" cx="-13" cy="3.5" r="1.6" fill="#ffc85e"/><circle class="lt" cx="0" cy="5.5" r="1.6" fill="#ff4fd8"/><circle class="lt" cx="13" cy="3.5" r="1.6" fill="#9dff9d"/>
+</svg></div>
+<!-- ============ H3 · HUD. Corner brackets, top bar and bottom bar ============ -->
+<div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
+
+<div class="hud hud-top">
+  <div><button class="home" id="home" type="button" title="Back to start">MOHD KHAJA</button> <span class="where">· <span id="sector">STANDBY</span></span></div>
+  <div class="r"><div class="vol" id="vol"><button class="btn snd" id="snd" type="button" aria-label="Mute sound" title="Sound (M)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="w" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="x" d="M17 9l5 6M22 9l-5 6"/></svg></button><input type="range" id="volR" min="0" max="100" value="70" aria-label="Volume"></div><button class="btn" id="toText" type="button">Text version</button><a class="btn" href="resume.pdf" target="_blank" rel="noopener">Resume</a></div>
+</div>
+
+<!-- ============ H4 · MISSION MAP + INFO CARD. Both start empty; JS fills them ============ -->
+<ol id="map" aria-label="Mission map"></ol>
+<article id="card" aria-live="polite"></article>
+
+<div class="hud hud-bottom">
+  <div class="readout"><span>YEAR <b id="yr">2014</b></span><span id="hint">SCROLL, SWIPE OR USE ← → TO FLY</span><span>SPEED <b id="spd">0.0</b> c</span></div>
+  <div class="track"><i id="bar" style="width:0"></i></div>
+</div>
+
+<!-- ============ H5 · INTRO SCREEN. Avatar loads from avatar.png next to this file ============ -->
+<section id="intro" aria-label="Intro">
+  <div>
+    <div class="avatar" id="avatar"><div class="orbit"></div><div class="hold" id="avHold"><div class="halo"></div><img src="avatar.png" alt="Mohd Khaja" onerror="document.getElementById('avatar').remove()"></div></div>
+    <div class="k">Mission log · 2014 to now</div>
+    <h1>Mohd<span>Khaja</span></h1>
+    <div class="typed" id="typed" aria-hidden="true"></div>
+    <p>Senior full-stack engineer. 12 years building web platforms for Spectrum, The Home Depot and Generali, now in Hyderabad. Take the ship through every stop.</p>
+    <div class="go"><button class="btn hot" id="launch" type="button">▶ Launch</button><button class="btn" id="skip" type="button">Read the text version</button></div>
+    <div class="hint">SCROLL · SWIPE · ARROW KEYS</div>
+  </div>
+</section>
+
+<div id="logbar"><button class="home" id="home2" type="button" title="Back to start">MOHD KHAJA</button><button class="btn" id="toSpace" type="button">Back to space</button></div>
+
+<!-- ============ H6 · YOUR CONTENT. Every stop in the journey, in order. Edit text here; add or remove a <section class="stage"> to add or remove a stop ============ -->
+<main id="log">
+  <h1>Mohd Khaja</h1>
+  <p class="meta">Senior Full-Stack Engineer · React, Angular, Next.js, Node.js · Hyderabad, India</p>
+
+  <section class="stage" data-kind="planet" data-c="#ffb057,#c2410c" data-r="150" data-year="2014" data-place="India">
+    <div class="tag">Sector 01 · Liftoff</div>
+    <h2>Junior Software Developer</h2>
+    <div class="meta">Promunt Online Services · India · Jan 2014 to May 2015</div>
+    <ul><li>Where it started: Java/J2EE apps with Struts and JSP.</li><li>Built custom WordPress themes for client sites.</li></ul>
+    <div class="chips"><b>Java</b><b>J2EE</b><b>JSP</b><b>WordPress</b></div>
+  </section>
+
+  <section class="stage" data-kind="planet" data-c="#5eead4,#0f766e" data-r="170" data-ring="1" data-year="2015" data-place="Miami, FL">
+    <div class="tag">Sector 02 · Miami</div>
+    <h2>M.S. Information Technology</h2>
+    <div class="meta">Florida International University · Aug 2015 to Dec 2016 · GPA 3.5</div>
+    <ul><li>Software Application Developer at FIU's Energy Systems Research Laboratory.</li><li>Built full-stack Angular, Node.js and Spring apps, plus an Android app.</li></ul>
+    <div class="chips"><b>Angular</b><b>Node.js</b><b>Spring</b><b>Android</b></div>
+  </section>
+
+  <section class="stage" data-kind="planet" data-c="#c4b5fd,#5b21b6" data-r="110" data-year="2017" data-place="Texas">
+    <div class="tag">Sector 03 · Texas</div>
+    <h2>Software Developer</h2>
+    <div class="meta">Sygntech Systems · Feb 2017 to May 2017</div>
+    <ul><li>React/Redux and Angular apps deployed on AWS.</li></ul>
+    <div class="chips"><b>React</b><b>Redux</b><b>Angular</b><b>AWS</b></div>
+  </section>
+
+  <section class="stage" data-kind="planet" data-c="#fdba74,#ea580c" data-r="190" data-moons="2" data-year="2017" data-place="Atlanta, GA">
+    <div class="tag">Sector 04 · Atlanta</div>
+    <h2>Front-End Engineer, The Home Depot</h2>
+    <div class="meta">Via Sygntech Systems / Xavient Digital · Jun 2017 to Dec 2018</div>
+    <ul><li>Built the Order Fulfillment App store associates use to pick, stage and hand over online orders.</li><li>Angular 2 to 6 with Cordova, on Node.js and Go microservices.</li><li>Set up Cassandra clusters and blue-green deployments to Pivotal Cloud Foundry.</li></ul>
+    <div class="chips"><b>Angular</b><b>Cordova</b><b>Node.js</b><b>Go</b><b>Cassandra</b><b>Jenkins</b></div>
+  </section>
+
+  <section class="stage" data-kind="planet" data-c="#7dd3fc,#1d4ed8" data-r="200" data-year="2019" data-place="St. Louis, MO">
+    <div class="tag">Sector 05 · St. Louis</div>
+    <h2>Software Engineer, Charter (Spectrum)</h2>
+    <div class="meta">Via Xavient Digital · May 2019 to Feb 2022</div>
+    <ul><li>Built the React UI for Self Install, so new customers can activate Internet, voice and video without calling support.</li><li>Made the platform 100% ADA compliant.</li><li>Built Spring Boot REST services on Charter and third-party APIs.</li></ul>
+    <div class="chips"><b>React</b><b>Spring Boot</b><b>REST</b><b>ADA / WCAG</b></div>
+  </section>
+
+  <section class="stage" data-kind="planet" data-c="#fca5a5,#b91c1c" data-r="160" data-ring="1" data-year="2022" data-place="Washington, DC">
+    <div class="tag">Sector 06 · Washington, DC</div>
+    <h2>Senior Software Engineer, Iris by Generali</h2>
+    <div class="meta">Via Modis · Feb 2022 to Aug 2022</div>
+    <ul><li>Helped architect the identity theft protection portal used by Mastercard, Geico and Nationwide.</li><li>React micro-frontends with Webpack 5 Module Federation, so teams ship on their own.</li><li>Contentful as a headless CMS, WCAG compliant.</li></ul>
+    <div class="chips"><b>React</b><b>Module Federation</b><b>Micro-frontends</b><b>Contentful</b></div>
+  </section>
+
+  <section class="stage" data-kind="planet" data-c="#67e8f9,#1e3a8a" data-r="240" data-ring="1" data-moons="3" data-year="2022" data-place="St. Louis, MO (remote)">
+    <div class="tag">Sector 07 · The big one</div>
+    <h2>Senior Software Engineer, Charter (Spectrum)</h2>
+    <div class="meta">Via Xavient Digital / TELUS International · Sep 2022 to Oct 2025</div>
+    <ul><li>Features for Spectrum.net, the self-service suite millions of customers use to manage Internet, TV and voice.</li><li>Migrated micro-frontends from Angular to React 18 with full feature parity.</li><li>Built a Next.js App Router front end with type-safe tRPC APIs on PostgreSQL.</li><li>90%+ test coverage, shipped through GitLab CI, Jenkins, Vercel and CloudFront.</li></ul>
+    <div class="chips"><b>React 18</b><b>Next.js</b><b>tRPC</b><b>PostgreSQL</b><b>Redux Toolkit</b><b>React Query</b><b>Angular 15</b><b>NgRx</b></div>
+  </section>
+
+  <section class="stage" data-kind="planet" data-c="#86efac,#047857" data-r="210" data-moons="1" data-year="2025" data-place="Hyderabad">
+    <div class="tag">Sector 08 · Home base</div>
+    <h2>Founder, Khaja Codes</h2>
+    <div class="meta">Hyderabad · Nov 2025 to now</div>
+    <p>Back in Hyderabad, running my own studio. I ship software, e-commerce and video systems end to end for US and Indian businesses, using Claude Code every day to move faster. The next four stops are things I built here.</p>
+    <div class="chips"><b>Full-stack</b><b>Product</b><b>AI tooling</b></div>
+  </section>
+
+  <section class="stage" data-kind="station" data-v="0" data-c="#5ef2ff,#0e7490" data-r="150" data-year="2026" data-place="Project">
+    <div class="tag">Station A · Built it</div>
+    <h2>AttendSync</h2>
+    <div class="meta">Biometric attendance and HR dashboard</div>
+    <ul><li>A Node.js bridge polls ZKTeco fingerprint devices on the office network and syncs punches to an Express API on Render, feeding a React dashboard on Vercel.</li><li>Idempotent sync, so re-syncs never duplicate a record. Overnight shifts handled across IST and UTC.</li><li>JWT auth with viewer, admin and super-admin roles. White-label config per client.</li></ul>
+    <div class="chips"><b>Node.js</b><b>Express</b><b>MongoDB</b><b>React</b><b>JWT</b><b>IoT</b></div>
+    <div class="links"><a class="btn" href="https://github.com/khajadev" target="_blank" rel="noopener">GitHub</a></div>
+  </section>
+
+  <section class="stage" data-kind="station" data-v="1" data-c="#ffc85e,#b45309" data-r="140" data-year="2026" data-place="Project">
+    <div class="tag">Station B · Live store</div>
+    <h2>A&amp;S Classic Wholesales</h2>
+    <div class="meta">E-commerce for a retail and wholesale store in Georgia, USA</div>
+    <ul><li>WordPress and WooCommerce store with separate retail and wholesale pricing.</li><li>I also run their social media and Meta ads every month.</li></ul>
+    <div class="chips"><b>WooCommerce</b><b>WordPress</b><b>Meta Ads</b><b>Google Business</b></div>
+    <div class="links"><a class="btn" href="https://aandsclassic.com" target="_blank" rel="noopener">Visit the store ↗</a></div>
+  </section>
+
+  <section class="stage" data-kind="station" data-v="2" data-c="#ff4fd8,#86198f" data-r="150" data-year="2026" data-place="Project">
+    <div class="tag">Station C · AI video</div>
+    <h2>Motion Studio</h2>
+    <div class="meta">Idea in, finished branded video out</div>
+    <ul><li>Node.js toolkit: script, AI voiceover (Kokoro TTS), HTML motion graphics rendered with Puppeteer, word-by-word captions, music and an FFmpeg export.</li><li>Also makes 3D product ads with scripted Blender, with After Effects and DaVinci Resolve hand-offs.</li></ul>
+    <div class="chips"><b>Node.js</b><b>Puppeteer</b><b>FFmpeg</b><b>TTS</b><b>Blender</b></div>
+  </section>
+
+  <section class="stage" data-kind="station" data-v="0" data-c="#a5b4fc,#4338ca" data-r="140" data-year="2026" data-place="Project">
+    <div class="tag">Station D · Automation</div>
+    <h2>Social Studio</h2>
+    <div class="meta">A month of social media, planned and rendered</div>
+    <ul><li>Syncs a client's product catalog from their website, plans the month, renders posts and carousels.</li><li>Outputs a review page for the client, ready-to-paste captions and a posting schedule for Instagram, Facebook, TikTok and YouTube Shorts.</li></ul>
+    <div class="chips"><b>Node.js</b><b>Automation</b><b>Content pipeline</b></div>
+  </section>
+
+  <section class="stage" data-kind="nebula" data-c="#5ef2ff,#ff4fd8" data-r="320" data-year="2026" data-place="Skills">
+    <div class="tag">The nebula · Toolkit</div>
+    <h2>What I build with</h2>
+    <div class="meta">12 years, mostly front-end heavy full-stack</div>
+    <div class="chips"><b>React 18</b><b>Next.js</b><b>Angular 15</b><b>TypeScript</b><b>Redux Toolkit</b><b>NgRx</b><b>RxJS</b><b>React Query</b><b>Module Federation</b><b>Node.js</b><b>Express</b><b>tRPC</b><b>GraphQL</b><b>Spring Boot</b><b>PostgreSQL</b><b>MongoDB</b><b>MySQL</b><b>Cassandra</b><b>AWS</b><b>Vercel</b><b>GitLab CI</b><b>Jenkins</b><b>Jest</b><b>React Testing Library</b><b>OAuth 2.0 / SSO</b><b>WCAG / ADA</b><b>Claude Code</b></div>
+  </section>
+
+  <section class="stage" data-kind="beacon" data-c="#ffc85e,#ff4fd8" data-r="120" data-year="Now" data-place="Contact">
+    <div class="tag">Final sector · Say hello</div>
+    <h2>Let's build something</h2>
+    <p>Open to senior full-stack roles in Hyderabad and remote freelance work. I can start right away.</p>
+    <div class="big">khaja0595@gmail.com</div>
+    <div class="links"><a class="btn hot" href="mailto:khaja0595@gmail.com">Email me</a><a class="btn" href="https://www.linkedin.com/in/khaja-m-42194984/" target="_blank" rel="noopener">LinkedIn</a><a class="btn" href="https://github.com/khajadev" target="_blank" rel="noopener">GitHub</a><a class="btn" href="resume.pdf" target="_blank" rel="noopener">Resume (PDF)</a></div>
+  </section>
+</main>
+
+<script>
+{
+/* ============================================================
+   J1 · SETUP
+   Small helpers, then turn each <section class="stage"> from H6 into a stop in space.
+   Stops are placed GAP units apart in depth, alternating left and right.
+   ============================================================ */
+document.body.classList.remove("no-js");
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = id => document.getElementById(id);
+const cv = $("space"), cx = cv.getContext("2d");
+const stageEls = [...document.querySelectorAll("#log .stage")];
+const hex = h => { h = h.trim().replace("#",""); return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]; };
+const rgba = (c,a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const mix = (a,b,t) => [0,1,2].map(i => Math.round(a[i]+(b[i]-a[i])*t));
+
+const GAP = 1500;
+const stages = stageEls.map((el,i) => {
+  const [c1,c2] = el.dataset.c.split(",").map(hex);
+  const side = i % 2 === 0 ? 1 : -1;
+  return {
+    el, i, kind: el.dataset.kind, c1, c2, r: +el.dataset.r || 150,
+    ring: !!el.dataset.ring, moons: +el.dataset.moons || 0, v: +el.dataset.v || 0,
+    year: el.dataset.year, place: el.dataset.place,
+    tag: el.querySelector(".tag").textContent,
+    x: side * 260, y: (i % 3 - 1) * 70, z: i * GAP,
+    tilt: (i * 0.37) % 0.6 - 0.3, spin: 0.15 + (i % 4) * 0.05, side
+  };
+});
+const N = stages.length;
+
+/* ============================================================
+   J2 · MISSION MAP
+   One button per stop; clicking flies you there
+   ============================================================ */
+const map = $("map");
+stages.forEach((s,i) => {
+  const li = document.createElement("li");
+  const b = document.createElement("button"); b.type = "button";
+  const sp = document.createElement("span"); sp.textContent = s.tag.split("·")[1]?.trim() || s.tag;
+  b.append(sp, document.createElement("i"));
+  b.setAttribute("aria-label", s.el.querySelector("h2").textContent);
+  b.onclick = () => { launch(); target = i; };
+  li.append(b); map.append(li);
+});
+const mapBtns = [...map.querySelectorAll("button")];
+
+/* ============================================================
+   J3 · STARS + SPACE DUST
+   Each star is a point with x (left/right), y (up/down), z (distance).
+   Dust = big faint coloured clouds. resize() keeps the canvas sharp on any screen.
+   ============================================================ */
+let W, H, DPR, F;
+const STARS = innerWidth < 700 ? 900 : 1700, DEPTH = 9000;
+const stars = Array.from({length: STARS}, () => ({ x:(Math.random()-.5)*5200, y:(Math.random()-.5)*3400, z:Math.random()*DEPTH, t:Math.random(), w:Math.random() < .08 }));
+const dust = Array.from({length: 26}, (_,i) => ({ x:(Math.random()-.5)*3800, y:(Math.random()-.5)*2400, z:Math.random()*DEPTH, r:500+Math.random()*900, c: [ [94,242,255],[255,79,216],[255,200,94],[120,110,255] ][i%4] }));
+function resize(){
+  DPR = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  cx.setTransform(DPR,0,0,DPR,0,0);
+  F = Math.max(W, H) * 0.75;
+}
+addEventListener("resize", resize); resize();
+
+/* ============================================================
+   J4 · CAMERA + FAKE 3D
+   p = where you are in the journey (0 = first stop, 1 = second ...).
+   target = where you are flying to. camAt() turns p into a camera position.
+   project() is the whole 3D trick: screen size = real size x F / distance.
+   ============================================================ */
+let p = -2.6, target = -2.6, vel = 0, launched = false, lastInput = 0, cur = -1, time = 0;
+const cam = { x:0, y:0, z:0 };
+function camAt(q){
+  const a = Math.max(0, Math.min(N-1, Math.floor(q))), b = Math.min(N-1, a+1), t = Math.max(-1.5, q) - a;
+  const sa = stages[a], sb = stages[b];
+  const e = t < 0 ? t : t*t*(3-2*t);
+  // stand off from the planet and look at it from the other side, so the card has room
+  const ox = s => -s.side * (W < 760 ? 40 : 170);
+  const ex = q < 0 ? 0 : ox(sa) + (ox(sb)-ox(sa))*e;
+  const st = s => 520 + s.r*1.7, sd = q < 0 ? st(sa) : st(sa) + (st(sb)-st(sa))*e;
+  return { x: sa.x*0.35 + ex + (sb.x*0.35 - sa.x*0.35)*e, y: sa.y*0.5 + (sb.y-sa.y)*0.5*e + (W<760 ? 120 : 0), z: q*GAP - sd };
+}
+// THE 3D TRICK: anything farther away (bigger dz) is drawn smaller and closer to the centre
+function project(x,y,z){
+  const dz = z - cam.z; if (dz < 20) return null;
+  const k = F / dz;
+  return { x: W/2 + (x-cam.x)*k, y: H/2 + (y-cam.y)*k, k, dz };
+}
+
+/* ============================================================
+   J5 · DRAWING
+   Everything below paints onto the canvas, back to front.
+   Stars (with warp streaks when fast) > dust > planets / stations / nebula / beacon > labels
+   ============================================================ */
+function drawStars(){
+  const speed = Math.min(Math.abs(vel)*GAP, 260);
+  for (const s of stars){
+    let rz = s.z - cam.z; rz = ((rz % DEPTH) + DEPTH) % DEPTH; const z = cam.z + rz + 1;
+    const a = project(s.x, s.y, z); if (!a) continue;
+    const fade = Math.min(1, (DEPTH - rz)/1500) * Math.min(1, rz/300);
+    const tw = s.w ? 0.6 + 0.4*Math.sin(time*3 + s.t*20) : 1;
+    const size = Math.max(0.5, a.k*2.2);
+    cx.fillStyle = cx.strokeStyle = s.w ? `rgba(255,220,180,${fade*tw})` : `rgba(210,228,255,${fade*tw*0.9})`;
+    if (speed > 6 && !reduce){
+      const b = project(s.x, s.y, z + speed*Math.sign(vel)*3);
+      if (b){ cx.lineWidth = size; cx.beginPath(); cx.moveTo(a.x,a.y); cx.lineTo(b.x,b.y); cx.stroke(); continue; }
+    }
+    cx.fillRect(a.x - size/2, a.y - size/2, size, size);
+  }
+}
+function drawDust(){
+  cx.globalCompositeOperation = "lighter";
+  for (const d of dust){
+    let rz = d.z - cam.z; rz = ((rz % DEPTH) + DEPTH) % DEPTH;
+    const a = project(d.x, d.y, cam.z + rz + 1); if (!a) continue;
+    const R = d.r * a.k; if (R < 4) continue;
+    const al = 0.07 * Math.min(1, (DEPTH - rz)/2000) * Math.min(1, rz/800);
+    const g = cx.createRadialGradient(a.x,a.y,0,a.x,a.y,R);
+    g.addColorStop(0, rgba(d.c, al)); g.addColorStop(1, rgba(d.c, 0));
+    cx.fillStyle = g; cx.fillRect(a.x-R, a.y-R, R*2, R*2);
+  }
+  cx.globalCompositeOperation = "source-over";
+}
+function glow(x,y,R,c,a){
+  const g = cx.createRadialGradient(x,y,R*0.6,x,y,R*2.2);
+  g.addColorStop(0, rgba(c,a)); g.addColorStop(1, rgba(c,0));
+  cx.fillStyle = g; cx.beginPath(); cx.arc(x,y,R*2.2,0,7); cx.fill();
+}
+function ringHalf(x,y,R,s,front){
+  cx.save(); cx.translate(x,y); cx.rotate(s.tilt - 0.35);
+  for (let j=0;j<3;j++){
+    cx.beginPath(); cx.ellipse(0,0,R*(1.55+j*0.18),R*(0.36+j*0.04),0, front?0:Math.PI, front?Math.PI:Math.PI*2);
+    cx.strokeStyle = rgba(mix(s.c1,[255,255,255],0.3), 0.55 - j*0.15); cx.lineWidth = Math.max(1, R*(0.07 - j*0.015)); cx.stroke();
+  }
+  cx.restore();
+}
+// PLANET = flat circles stacked in layers:
+// 1 glow  2 back half of ring  3 round body (light top-left, dark edge)
+// 4 drifting stripes  5 night-side shadow  6 rim light  7 front half of ring  8 moons
+function drawPlanet(s,a){
+  const R = s.r * a.k; if (R < 0.8) return;
+  const x = a.x, y = a.y;
+  const hv = Math.hypot(ux - x, uy - y) < R*1.15 ? 1 : 0; s.hv = (s.hv || 0)*0.9 + hv*0.1;
+  glow(x,y,R*(1 + s.hv*0.25),s.c1,0.28 + s.hv*0.25);
+  if (s.ring) ringHalf(x,y,R,s,false);
+  // body
+  const g = cx.createRadialGradient(x-R*0.4,y-R*0.45,R*0.05,x,y,R);
+  g.addColorStop(0, rgba(mix(s.c1,[255,255,255],0.45),1)); g.addColorStop(0.45, rgba(s.c1,1)); g.addColorStop(0.85, rgba(s.c2,1)); g.addColorStop(1, rgba(mix(s.c2,[0,0,0],0.5),1));
+  cx.fillStyle = g; cx.beginPath(); cx.arc(x,y,R,0,7); cx.fill();
+  // bands
+  if (R > 6){
+    cx.save(); cx.beginPath(); cx.arc(x,y,R,0,7); cx.clip();
+    cx.translate(x,y); cx.rotate(s.tilt);
+    for (let b=0;b<6;b++){
+      const yy = -R + (b+0.5)*R/3 + Math.sin(time*s.spin + b)*R*0.04;
+      cx.fillStyle = rgba(b%2 ? s.c2 : mix(s.c1,[255,255,255],0.2), 0.18);
+      cx.beginPath(); cx.ellipse(Math.sin(time*s.spin*0.7+b)*R*0.2, yy, R*1.3, R*0.09 + (b%3)*R*0.03, 0, 0, 7); cx.fill();
+    }
+    // night side
+    const sh = cx.createLinearGradient(-R,-R,R*0.9,R*0.9);
+    sh.addColorStop(0.45,"rgba(0,0,10,0)"); sh.addColorStop(1,"rgba(0,0,10,.75)");
+    cx.fillStyle = sh; cx.fillRect(-R*1.5,-R*1.5,R*3,R*3);
+    cx.restore();
+    // rim light
+    cx.strokeStyle = rgba(mix(s.c1,[255,255,255],0.5),0.25); cx.lineWidth = Math.max(1,R*0.012);
+    cx.beginPath(); cx.arc(x,y,R*0.995,Math.PI*0.95,Math.PI*1.6); cx.stroke();
+  }
+  if (s.ring) ringHalf(x,y,R,s,true);
+  // moons
+  for (let m=0;m<s.moons;m++){
+    const ang = time*(0.35+m*0.17) + m*2.1, orb = s.r*(1.7+m*0.45);
+    const mz = s.z + Math.sin(ang)*orb*0.6;
+    const mp = project(s.x + Math.cos(ang)*orb, s.y + Math.sin(ang)*orb*0.25, mz); if (!mp) continue;
+    const mr = Math.max(1, s.r*0.12*mp.k);
+    const mg = cx.createRadialGradient(mp.x-mr*0.4,mp.y-mr*0.4,0,mp.x,mp.y,mr);
+    mg.addColorStop(0,"#f2f5ff"); mg.addColorStop(1,"#4a5370");
+    cx.fillStyle = mg; cx.beginPath(); cx.arc(mp.x,mp.y,mr,0,7); cx.fill();
+  }
+}
+// SPACE STATION (projects): v=0 ring station, v=1 satellite with solar panels, v=2 crystal core
+function drawStation(s,a){
+  const R = s.r * a.k; if (R < 0.8) return;
+  const x = a.x, y = a.y, rot = time*0.25*(s.i%2?1:-1);
+  glow(x,y,R*0.8,s.c1,0.22);
+  cx.save(); cx.translate(x,y);
+  cx.lineWidth = Math.max(1,R*0.035);
+  if (s.v === 0){ // ring station
+    cx.save(); cx.scale(1,0.42); cx.rotate(rot);
+    cx.strokeStyle = rgba(s.c1,0.9); cx.beginPath(); cx.arc(0,0,R,0,7); cx.stroke();
+    cx.strokeStyle = rgba(s.c1,0.35); cx.beginPath(); cx.arc(0,0,R*0.88,0,7); cx.stroke();
+    for (let k=0;k<6;k++){ const an = k*Math.PI/3; cx.beginPath(); cx.moveTo(0,0); cx.lineTo(Math.cos(an)*R,Math.sin(an)*R); cx.stroke();
+      cx.fillStyle = rgba(s.c1,0.9); cx.fillRect(Math.cos(an)*R-R*0.07,Math.sin(an)*R-R*0.07,R*0.14,R*0.14); }
+    cx.restore();
+    const hub = cx.createRadialGradient(-R*0.08,-R*0.1,0,0,0,R*0.24); hub.addColorStop(0,"#fff"); hub.addColorStop(0.4,rgba(s.c1,1)); hub.addColorStop(1,rgba(s.c2,1));
+    cx.fillStyle = hub; cx.beginPath(); cx.arc(0,0,R*0.24,0,7); cx.fill();
+  } else if (s.v === 1){ // satellite with panels
+    cx.rotate(Math.sin(time*0.4)*0.15);
+    for (const sd of [-1,1]){
+      cx.fillStyle = rgba(s.c2,0.85); cx.strokeStyle = rgba(s.c1,0.9);
+      cx.fillRect(sd>0?R*0.35:-R*1.35, -R*0.28, R, R*0.56); cx.strokeRect(sd>0?R*0.35:-R*1.35, -R*0.28, R, R*0.56);
+      for (let k=1;k<4;k++){ const xx = (sd>0?R*0.35:-R*1.35) + k*R/4; cx.beginPath(); cx.moveTo(xx,-R*0.28); cx.lineTo(xx,R*0.28); cx.stroke(); }
+    }
+    const body = cx.createLinearGradient(0,-R*0.35,0,R*0.35); body.addColorStop(0,"#fff"); body.addColorStop(0.5,rgba(s.c1,1)); body.addColorStop(1,rgba(s.c2,1));
+    cx.fillStyle = body; cx.fillRect(-R*0.3,-R*0.35,R*0.6,R*0.7);
+    cx.strokeStyle = rgba(s.c1,1); cx.beginPath(); cx.moveTo(0,-R*0.35); cx.lineTo(0,-R*0.75); cx.stroke();
+    cx.beginPath(); cx.arc(0,-R*0.8,R*0.07,0,7); cx.fillStyle = rgba([255,255,255],0.6+0.4*Math.sin(time*5)); cx.fill();
+  } else { // crystal core
+    cx.rotate(rot);
+    for (let k=0;k<3;k++){
+      cx.save(); cx.rotate(k*Math.PI/3 + time*0.2); cx.scale(1,0.35);
+      cx.strokeStyle = rgba(k%2?s.c1:[255,255,255],0.7); cx.beginPath(); cx.arc(0,0,R*(0.9+k*0.12),0,7); cx.stroke(); cx.restore();
+    }
+    const c = cx.createRadialGradient(0,0,0,0,0,R*0.45); c.addColorStop(0,"#fff"); c.addColorStop(0.35,rgba(s.c1,1)); c.addColorStop(1,rgba(s.c2,0));
+    cx.fillStyle = c; cx.beginPath();
+    for (let k=0;k<6;k++){ const an = k*Math.PI/3, rr = R*(k%2?0.28:0.45); cx.lineTo(Math.cos(an)*rr, Math.sin(an)*rr); }
+    cx.closePath(); cx.fill();
+  }
+  // blinking lights
+  for (let k=0;k<4;k++){ const an = k*Math.PI/2 + rot; const on = Math.sin(time*4 + k*1.7) > 0.3;
+    if (on){ cx.fillStyle = k%2 ? "#ff5d5d" : "#9dff9d"; cx.beginPath(); cx.arc(Math.cos(an)*R*1.05, Math.sin(an)*R*0.45, Math.max(1,R*0.03), 0, 7); cx.fill(); } }
+  cx.restore();
+}
+// NEBULA (skills): overlapping colour clouds + your skills floating around in 3D
+function drawNebula(s,a){
+  const R = s.r * a.k; if (R < 1) return;
+  cx.globalCompositeOperation = "lighter";
+  for (let k=0;k<7;k++){
+    const an = k*0.9 + time*0.05*(k%2?1:-1), d = R*(0.3+0.12*k);
+    const x = a.x + Math.cos(an)*d, y = a.y + Math.sin(an)*d*0.6, rr = R*(0.8 - k*0.06);
+    const c = k%2 ? s.c1 : s.c2;
+    const g = cx.createRadialGradient(x,y,0,x,y,rr); g.addColorStop(0, rgba(c,0.22)); g.addColorStop(1, rgba(c,0));
+    cx.fillStyle = g; cx.fillRect(x-rr,y-rr,rr*2,rr*2);
+  }
+  cx.globalCompositeOperation = "source-over";
+  const ws = s.words || (s.words = [...s.el.querySelectorAll(".chips b")].map((b,j) => ({ t:b.textContent, a:j*2.399, r:0.35 + (j%5)*0.17, y:((j*37)%11)/11 - 0.5 })));
+  cx.textAlign = "center"; cx.textBaseline = "middle";
+  for (const w of ws){
+    const an = w.a + time*0.12;
+    const wz = s.z + Math.sin(an)*s.r*w.r*1.2;
+    const q = project(s.x + Math.cos(an)*s.r*w.r*2.9, s.y + w.y*s.r*1.9, wz); if (!q) continue;
+    const fs = Math.max(6, 21*q.k);
+    if (fs < 7) continue;
+    cx.font = `600 ${fs}px "Chakra Petch", monospace`;
+    cx.fillStyle = `rgba(233,241,255,${Math.min(0.8, 0.2 + q.k*0.9)})`;
+    cx.fillText(w.t, q.x, q.y);
+  }
+}
+// BEACON (contact): rings pulsing outward from a bright core
+function drawBeacon(s,a){
+  const R = s.r * a.k; if (R < 0.8) return;
+  glow(a.x,a.y,R,s.c1,0.4);
+  for (let k=0;k<4;k++){
+    const ph = ((time*0.5 + k/4) % 1);
+    cx.strokeStyle = rgba(k%2?s.c2:s.c1, (1-ph)*0.8); cx.lineWidth = Math.max(1,R*0.04);
+    cx.beginPath(); cx.arc(a.x,a.y,R*(0.6+ph*1.8),0,7); cx.stroke();
+  }
+  const g = cx.createRadialGradient(a.x,a.y,0,a.x,a.y,R*0.6); g.addColorStop(0,"#fff"); g.addColorStop(0.4,rgba(s.c1,1)); g.addColorStop(1,rgba(s.c2,0));
+  cx.fillStyle = g; cx.beginPath(); cx.arc(a.x,a.y,R*0.6,0,7); cx.fill();
+}
+// LABEL next to each planet: place name + year, with a pointer line
+function drawLabel(s,a){
+  if (!a || a.dz > 4200 || a.dz < 200) return;
+  const R = s.r*a.k, al = Math.min(1,(4200-a.dz)/1500) * (Math.abs(p - s.i) < 0.5 ? 0.55 : 0.95);
+  const x = a.x + R*0.75*s.side, y = a.y - R*0.75;
+  cx.strokeStyle = `rgba(94,242,255,${al*0.6})`; cx.lineWidth = 1;
+  cx.beginPath(); cx.moveTo(a.x + R*0.5*s.side, a.y - R*0.5); cx.lineTo(x, y); cx.lineTo(x + 130*s.side, y); cx.stroke();
+  cx.font = '700 17px "Chakra Petch", monospace'; cx.textAlign = s.side > 0 ? "left" : "right"; cx.textBaseline = "bottom";
+  cx.fillStyle = `rgba(233,241,255,${al})`; cx.fillText(s.place.toUpperCase(), x + 4*s.side, y - 3);
+  cx.font = '600 15px "Chakra Petch", monospace'; cx.fillStyle = `rgba(255,200,94,${al})`; cx.textBaseline = "top"; cx.fillText(s.year, x + 4*s.side, y + 5);
+}
+
+/* ============================================================
+   J6 · INFO CARD
+   When you stop at a planet, copy its text from H6 into the card, play the chime
+   ============================================================ */
+const card = $("card");
+function showCard(i){
+  if (i === cur) return; cur = i;
+  mapBtns.forEach((b,k) => b.classList.toggle("on", k === i));
+  if (i < 0){ card.classList.remove("show"); $("sector").textContent = "STANDBY"; return; }
+  const s = stages[i];
+  card.innerHTML = s.el.innerHTML;
+  card.style.setProperty("--accent", rgba(mix(s.c1,[255,255,255],0.2),1));
+  card.classList.toggle("right", s.side < 0 && W >= 760);
+  card.classList.add("show");
+  dockChime(); buzz(15);
+  $("sector").textContent = s.tag.toUpperCase();
+}
+
+
+/* ============================================================
+   J7 · SOUND ENGINE
+   All sound is generated live with the Web Audio API. No audio files.
+   audioInit()  background: soft sine chords every 12s + slow wind + reverb
+   whoosh()     noise swept low > high > low, panned left to right
+   keyClick()   tiny click per typed letter
+   ping()       one soft bell note (twinkles, chime, hover)
+   Volume slider + mute + remembers your choice
+   ============================================================ */
+let ac = null, master = null, droneLP = null, noiseBuf = null, muted = false;
+try { muted = localStorage.getItem("kh-muted") === "1"; } catch(e){}
+const sndBtn = $("snd");
+function paintSnd(){ sndBtn.classList.toggle("off", muted); sndBtn.setAttribute("aria-label", muted ? "Turn sound on" : "Mute sound"); }
+paintSnd();
+function audioInit(){
+  if (ac) { if (ac.state === "suspended") ac.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+  ac = new AC();
+  master = ac.createGain(); master.gain.value = muted ? 0 : level(); master.connect(ac.destination);
+  // reverb-ish echo for space
+  const dly = ac.createDelay(1.5); dly.delayTime.value = 0.42; const fb = ac.createGain(); fb.gain.value = 0.38; const wet = ac.createGain(); wet.gain.value = 0.35;
+  dly.connect(fb).connect(dly); dly.connect(wet).connect(master);
+  master.fx = dly;
+  // noise buffer
+  noiseBuf = ac.createBuffer(1, ac.sampleRate*2, ac.sampleRate);
+  const d = noiseBuf.getChannelData(0); for (let i=0;i<d.length;i++) d[i] = Math.random()*2-1;
+  // big soft reverb, made from decaying noise
+  const verb = ac.createConvolver(), L = ac.sampleRate*4.5, ir = ac.createBuffer(2, L, ac.sampleRate);
+  for (let ch=0; ch<2; ch++){ const b = ir.getChannelData(ch); for (let i=0;i<L;i++) b[i] = (Math.random()*2-1) * Math.pow(1 - i/L, 3.2); }
+  verb.buffer = ir; const verbOut = ac.createGain(); verbOut.gain.value = 0.9; verb.connect(verbOut).connect(master);
+  master.verb = verb;
+  // ambient pad: pure sine chords in a mid register that slowly drift from one to the next (no low hum)
+  droneLP = ac.createBiquadFilter(); droneLP.type = "lowpass"; droneLP.frequency.value = 1500; droneLP.Q.value = 0.3;
+  const padBus = ac.createGain(); padBus.gain.value = 0; padBus.gain.linearRampToValueAtTime(1, ac.currentTime + 6);
+  droneLP.connect(padBus); const padDry = ac.createGain(); padDry.gain.value = 0.25; padBus.connect(padDry).connect(master); padBus.connect(verb);
+  const CHORDS = [[220,277.18,329.63,415.3],[185,220,277.18,369.99],[146.83,220,277.18,369.99],[164.81,246.94,329.63,415.3]];
+  let chordI = 0;
+  function playChord(){
+    if (!ac) return;
+    if (muted || ac.state !== "running") { setTimeout(playChord, 3000); return; }
+    const t = ac.currentTime, ch = CHORDS[chordI++ % CHORDS.length];
+    ch.forEach((f, n) => {
+      const o = ac.createOscillator(); o.type = "sine"; o.frequency.value = f;
+      const g = ac.createGain(); const peak = 0.022 - n*0.003;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(peak, t + 5 + n*0.8); g.gain.setValueAtTime(peak, t + 11); g.gain.linearRampToValueAtTime(0, t + 18);
+      const pn = pan((n%2 ? 1 : -1) * 0.35);
+      o.connect(g).connect(pn).connect(droneLP); o.start(t); o.stop(t + 18.2);
+    });
+    setTimeout(playChord, 12000);
+  }
+  playChord();
+  // slow solar wind: filtered noise that swells in and out
+  const wind = ac.createBufferSource(); wind.buffer = noiseBuf; wind.loop = true;
+  const wf = ac.createBiquadFilter(); wf.type = "bandpass"; wf.frequency.value = 500; wf.Q.value = 1.2;
+  const wl = ac.createOscillator(); wl.frequency.value = 0.035; const wlg = ac.createGain(); wlg.gain.value = 280; wl.connect(wlg).connect(wf.frequency); wl.start();
+  const wg = ac.createGain(); wg.gain.value = 0.012;
+  const wa = ac.createOscillator(); wa.frequency.value = 0.05; const wag = ac.createGain(); wag.gain.value = 0.009; wa.connect(wag).connect(wg.gain); wa.start();
+  wind.connect(wf).connect(wg).connect(verb); wind.start();
+  // distant twinkles
+  const notes = [523.3,587.3,659.3,784,880,1046.5,1174.7];
+  (function twinkle(){ if (!ac) return; if (!muted && ac.state === "running") ping(notes[Math.floor(Math.random()*notes.length)], 0.016, 4.5, Math.random()*1.6-0.8); setTimeout(twinkle, 6000 + Math.random()*8000); })();
+}
+function pan(v){ if (ac.createStereoPanner){ const p = ac.createStereoPanner(); p.pan.value = v; return p; } return ac.createGain(); }
+function ping(f, vol, dur, pv){
+  if (!ac || muted) return; const t = ac.currentTime;
+  const o = ac.createOscillator(); o.type = "sine"; o.frequency.value = f;
+  const g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  const pn = pan(pv || 0); o.connect(g).connect(pn); pn.connect(master); pn.connect(master.verb || master.fx); o.start(t); o.stop(t + dur + 0.1);
+}
+function whoosh(strength, side){
+  if (!ac || muted || ac.state !== "running") return;
+  const t = ac.currentTime, st = Math.max(0.35, Math.min(1, strength)), len = 1.1 + (1 - st)*0.6;
+  const src = ac.createBufferSource(); src.buffer = noiseBuf;
+  const bp = ac.createBiquadFilter(); bp.type = "bandpass"; bp.Q.value = 1.4;
+  bp.frequency.setValueAtTime(260, t); bp.frequency.exponentialRampToValueAtTime(2600*st + 600, t + len*0.45); bp.frequency.exponentialRampToValueAtTime(320, t + len);
+  const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.55*st, t + len*0.42); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  const pn = pan(0); if (pn.pan){ pn.pan.setValueAtTime(-0.9*side, t); pn.pan.linearRampToValueAtTime(0.9*side, t + len); }
+  src.connect(bp).connect(g).connect(pn); pn.connect(master); pn.connect(master.fx);
+  src.start(t); src.stop(t + len + 0.05);
+  // low body thump
+  const o = ac.createOscillator(); o.type = "sine"; o.frequency.setValueAtTime(90, t + len*0.3); o.frequency.exponentialRampToValueAtTime(38, t + len);
+  const og = ac.createGain(); og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.25*st, t + len*0.45); og.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(og).connect(master); o.start(t); o.stop(t + len + 0.05);
+}
+function keyClick(){
+  if (!ac || muted || ac.state !== "running") return;
+  const t = ac.currentTime, len = 0.035 + Math.random()*0.02;
+  const src = ac.createBufferSource(); src.buffer = noiseBuf;
+  const hp = ac.createBiquadFilter(); hp.type = "bandpass"; hp.frequency.value = 2200 + Math.random()*1800; hp.Q.value = 2.5;
+  const g = ac.createGain(); g.gain.setValueAtTime(0.14, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  src.connect(hp).connect(g).connect(master); src.start(t, Math.random()*1.5); src.stop(t + len + 0.01);
+  const o = ac.createOscillator(); o.type = "square"; o.frequency.value = 140 + Math.random()*60;
+  const og = ac.createGain(); og.gain.setValueAtTime(0.025, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
+  o.connect(og).connect(master); o.start(t); o.stop(t + 0.03);
+}
+function dockChime(){ ping(659.3, 0.06, 1.6, -0.2); setTimeout(() => ping(987.8, 0.045, 2, 0.2), 110); }
+function setMuted(m){
+  muted = m; paintSnd(); if (typeof paintVol === "function" && volR) paintVol(); try { localStorage.setItem("kh-muted", m ? "1" : "0"); } catch(e){}
+  if (m){ if (master) master.gain.setTargetAtTime(0, ac.currentTime, 0.1); }
+  else { audioInit(); if (master) master.gain.setTargetAtTime(level(), ac.currentTime, 0.2); }
+}
+sndBtn.onclick = () => setMuted(!muted);
+const volR = $("volR");
+let vol = 70; try { const v = localStorage.getItem("kh-vol"); if (v !== null) vol = +v; } catch(e){}
+function level(){ return Math.pow(vol/100, 1.6) * 1.1; }
+function paintVol(){ volR.value = muted ? 0 : vol; volR.style.setProperty("--v", (muted ? 0 : vol) + "%"); }
+paintVol();
+volR.addEventListener("input", () => {
+  const v = +volR.value; volR.style.setProperty("--v", v + "%");
+  if (v === 0){ setMuted(true); return; }
+  vol = v; try { localStorage.setItem("kh-vol", v); } catch(e){}
+  if (muted) setMuted(false); else { audioInit(); if (master) master.gain.setTargetAtTime(level(), ac.currentTime, 0.05); }
+});
+document.addEventListener("visibilitychange", () => { if (!ac) return; document.hidden ? ac.suspend() : ac.resume(); });
+// browsers only allow sound after the first click or key press, so wake it up then
+const wake = () => { if (!muted) audioInit(); removeEventListener("pointerdown", wake); removeEventListener("keydown", wake); removeEventListener("touchstart", wake); };
+addEventListener("pointerdown", wake); addEventListener("keydown", wake); addEventListener("touchstart", wake, { passive:true });
+let prevCamZ = null;
+function soundFrame(){
+  if (!ac || muted) { prevCamZ = cam.z; return; }
+  if (prevCamZ !== null) for (const s of stages){
+    if ((prevCamZ - s.z) * (cam.z - s.z) < 0) whoosh(Math.abs(vel)*GAP/40, cam.z > prevCamZ ? s.side : -s.side);
+  }
+  prevCamZ = cam.z;
+  droneLP.frequency.setTargetAtTime(1500 + Math.min(900, Math.abs(vel)*GAP*8), ac.currentTime, 0.8);
+}
+
+/* ============================================================
+   J8 · UFO CURSOR + PAGE REACTIONS
+   UFO glides after the mouse and tilts as it moves.
+   Hover a button: beam + blip. Click: ripple. Phones: vibration via buzz().
+   ============================================================ */
+let mx = innerWidth/2, my = innerHeight/2, ux = mx, uy = my, mxs = 0, mys = 0, uTilt = 0, hovEl = null;
+const ufo = $("ufo"), corners = [...document.querySelectorAll(".corner")];
+const fine = matchMedia("(pointer: fine)").matches;
+if (fine) document.documentElement.classList.add("ufo-on");
+function buzz(ms){ try { if (navigator.vibrate) navigator.vibrate(ms); } catch(e){} }
+addEventListener("pointermove", e => { mx = e.clientX; my = e.clientY; if (e.pointerType === "mouse" && !document.documentElement.classList.contains("ufo-on")) document.documentElement.classList.add("ufo-on"); });
+addEventListener("pointerover", e => {
+  const el = e.target.closest && e.target.closest("a,button");
+  if (el === hovEl) return; hovEl = el;
+  ufo.classList.toggle("hov", !!el);
+  if (el){ if (ac && !muted) ping(1318.5, 0.012, 0.35, (mx/W)*1.6 - 0.8); buzz(6); }
+});
+addEventListener("pointerdown", e => {
+  const z = document.createElement("div"); z.className = "zap"; z.style.left = e.clientX + "px"; z.style.top = e.clientY + "px";
+  document.body.append(z); setTimeout(() => z.remove(), 520);
+  if (ac && !muted) ping(523.3, 0.025, 0.25, 0); buzz(10);
+});
+document.addEventListener("pointerleave", () => { ufo.style.opacity = 0; });
+document.addEventListener("pointerenter", () => { ufo.style.opacity = 1; });
+function cursorFrame(){
+  const k = reduce ? 1 : 0.28, px = ux;
+  ux += (mx - ux)*k; uy += (my - uy)*k;
+  uTilt += (Math.max(-28, Math.min(28, (ux - px)*1.6)) - uTilt)*0.2;
+  const bob = reduce ? 0 : Math.sin(time*3)*2;
+  ufo.style.transform = `translate3d(${ux}px,${uy + bob}px,0) rotate(${uTilt}deg) scale(${hovEl ? 1.25 : 1})`;
+  // the whole scene leans toward the UFO
+  const tx = (mx/W - 0.5)*2, ty = (my/H - 0.5)*2;
+  mxs += (tx - mxs)*0.05; mys += (ty - mys)*0.05;
+  card.style.setProperty("--ry", (mxs*5).toFixed(2) + "deg"); card.style.setProperty("--rx", (-mys*4).toFixed(2) + "deg");
+  corners.forEach((c,i) => { c.style.translate = `${(i%2 ? -1 : 1)*mxs*-4}px ${(i<2 ? 1 : -1)*mys*-4}px`; });
+}
+
+/* ============================================================
+   J9 · MAIN LOOP
+   Runs ~60 times a second: move toward target, move camera,
+   clear screen, draw everything, update HUD, sound and cursor
+   ============================================================ */
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(0.05, (now - last)/1000); last = now; time += reduce ? dt*0.2 : dt;
+  if (now - lastInput > 700 && launched) target += (Math.round(Math.max(0, Math.min(N-1, target))) - target) * 0.08;
+  const prev = p;
+  p += (target - p) * (reduce ? 0.25 : 1 - Math.pow(0.0025, dt));
+  vel = vel*0.8 + (p - prev)*0.2;
+  const c = camAt(p); cam.x = c.x + mxs*70; cam.y = c.y + mys*45; cam.z = c.z;
+
+  cx.fillStyle = "#04050d"; cx.fillRect(0,0,W,H);
+  const bg = cx.createRadialGradient(W*0.7,H*0.3,0,W*0.7,H*0.3,Math.max(W,H)*0.8);
+  bg.addColorStop(0,"rgba(40,30,90,.35)"); bg.addColorStop(1,"rgba(4,5,13,0)"); cx.fillStyle = bg; cx.fillRect(0,0,W,H);
+  drawDust(); drawStars();
+  const vis = stages.map(s => ({ s, a: project(s.x, s.y, s.z) })).filter(o => o.a).sort((m,n) => n.a.dz - m.a.dz);
+  for (const {s,a} of vis){
+    if (a.dz > 7000) continue;
+    const fade = Math.min(1, (7000 - a.dz)/2500);
+    cx.globalAlpha = fade;
+    if (s.kind === "planet") drawPlanet(s,a); else if (s.kind === "station") drawStation(s,a); else if (s.kind === "nebula") drawNebula(s,a); else drawBeacon(s,a);
+    cx.globalAlpha = 1;
+    drawLabel(s,a);
+  }
+  // HUD
+  const near = Math.round(p);
+  showCard(launched && Math.abs(p - near) < 0.3 && near >= 0 && near < N ? near : -1);
+  const done = Math.max(0, Math.min(1, p/(N-1)));
+  $("bar").style.width = (done*100).toFixed(1) + "%";
+  const si = Math.max(0, Math.min(N-1, near)); $("yr").textContent = p < -0.5 ? "----" : stages[si].year;
+  $("spd").textContent = Math.min(9.9, Math.abs(vel)*60).toFixed(1);
+  soundFrame(); cursorFrame();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ============================================================
+   J10 · CONTROLS
+   Launch, mouse wheel, touch swipe, arrow keys, M = mute, text version
+   ============================================================ */
+const intro = $("intro");
+function launch(){ if (!muted) audioInit(); if (launched) return; launched = true; buzz([20,40,30]); setTimeout(() => whoosh(1, 1), 150); intro.classList.add("gone"); if (target < 0) target = 0; $("launch").blur(); }
+function nudge(d){ if (!launched){ launch(); return; } lastInput = performance.now(); target = Math.max(-0.2, Math.min(N-1, target + d)); }
+$("launch").onclick = launch;
+addEventListener("wheel", e => { if (document.body.classList.contains("text-mode")) return; if (card.contains(e.target) && card.scrollHeight > card.clientHeight) return; e.preventDefault(); nudge(Math.max(-0.6, Math.min(0.6, (e.deltaY + e.deltaX) / 650))); }, { passive:false });
+let ty = null;
+addEventListener("touchstart", e => { if (card.contains(e.target)) { ty = null; return; } ty = e.touches[0].clientY; }, { passive:true });
+addEventListener("touchmove", e => { if (ty === null) return; const y = e.touches[0].clientY; nudge((ty - y)/320); ty = y; }, { passive:true });
+addEventListener("touchend", () => { ty = null; });
+addEventListener("keydown", e => {
+  if (document.body.classList.contains("text-mode")) return;
+  if (["ArrowRight","ArrowDown","PageDown"," "].includes(e.key)){ e.preventDefault(); if (!launched) launch(); else { lastInput = 0; target = Math.min(N-1, Math.round(target) + 1); } }
+  if (["ArrowLeft","ArrowUp","PageUp"].includes(e.key)){ e.preventDefault(); lastInput = 0; target = Math.max(0, Math.round(target) - 1); }
+  if (e.key === "Enter" && !launched) launch();
+  if (e.key === "m" || e.key === "M") setMuted(!muted);
+  if (e.key === "Home"){ target = 0; } if (e.key === "End"){ launch(); target = N-1; }
+});
+function textMode(on){ document.body.classList.toggle("text-mode", on); if (on) scrollTo(0,0); }
+$("toText").onclick = () => textMode(true);
+$("skip").onclick = () => textMode(true);
+$("toSpace").onclick = () => textMode(false);
+
+/* ============================================================
+   J11 · INTRO
+   Avatar tilts toward the mouse; the typing line cycles through messages
+   ============================================================ */
+const avh = $("avHold");
+if (avh && !reduce) addEventListener("pointermove", e => { if (launched) return; const rx = (e.clientY/H - 0.5) * -22, ry = (e.clientX/W - 0.5) * 28; avh.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`; });
+// typing line (each letter plays keyClick from J7)
+const lines = ["> booting flight console", "> 12 years · 8 stops · 4 stations", "> React · Angular · Next.js · Node.js", "> ready for launch"];
+let li = 0, ci = 0, typeRun = 0;
+function type(run){
+  if (launched || run !== typeRun) return;
+  const t = lines[li]; $("typed").textContent = t.slice(0, ci) + (ci % 2 ? "▍" : "");
+  if (ci < t.length){ if (t[ci] !== " ") keyClick(); ci++; setTimeout(() => type(run), reduce ? 0 : 38); }
+  else { setTimeout(() => { li = (li + 1) % lines.length; ci = 0; type(run); }, 1300); }
+}
+type(typeRun);
+
+/* ============================================================
+   J12 · HOME
+   Clicking the name returns to the intro screen
+   ============================================================ */
+function goHome(){
+  if (document.body.classList.contains("text-mode")) textMode(false);
+  if (!launched) return;
+  launched = false; lastInput = 0; target = -2.6;
+  if (!muted && ac) whoosh(0.9, -1);
+  intro.classList.remove("gone");
+  li = 0; ci = 0; typeRun++; type(typeRun);
+  if (avh) avh.style.transform = "";
+}
+$("home").onclick = goHome;
+$("home2").onclick = goHome;
+}
+</script>
+</body>
+</html>
